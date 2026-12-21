@@ -1,0 +1,25 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  build-test-analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Install Python dependencies
+        run: python -m pip install -r python/requirements.txt
+      - name: Configure CMake
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Run CTest
+        run: ctest --test-dir build --output-on-failure
+      - name: Run simulation and Python validations
+        run: |
+          ./build/amr_demo --robots 3 --ticks 80 --tasks 8 --seed 42 --out output
+          python -m py_compile python/analyze_metrics.py python/visualize_fleet.py python/validate_outputs.py
+          python python/validate_outputs.py --input output
+          python python/analyze_metrics.py --input output
+          python python/visualize_fleet.py --input output

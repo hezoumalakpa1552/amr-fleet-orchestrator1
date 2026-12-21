@@ -1,0 +1,9 @@
+{
+  "warehouse": { "width": 25, "height": 18 },
+  "robots": 6,
+  "tasks": 30,
+  "simulation_ticks": 300,
+  "random_seed": 42,
+  "energy": { "empty_movement_percent_per_cell": 0.4, "loaded_movement_percent_per_cell": 0.7, "charging_percent_per_tick": 5.0, "critical_battery_percent": 25.0, "safety_reserve_percent": 15.0 },
+  "task_generation_frequency_ticks": 0
+}
