@@ -10,7 +10,7 @@ Tasks move from pending to in progress when an idle robot with sufficient estima
 
 ## Dispatch and energy
 
-Pending tasks sort by descending priority and then age. Candidate robots need routes to pickup and dropoff and sufficient battery for empty travel, loaded travel, a route from delivery to a charger, plus the configured reserve. Among feasible robots, dispatch favors shorter pickup routes. Empty travel consumes 0.4 percentage points per cell, loaded travel consumes 0.7, and charging adds 5 points per tick up to 95. Idle robots below 25 percent seek an unreserved charger.
+Pending tasks sort by descending priority and then age. Candidate robots need routes to pickup and dropoff and sufficient battery for empty travel, loaded travel, a route from delivery to a charger, plus a reserve of at least the critical battery threshold. Among feasible robots, dispatch favors shorter pickup routes. Empty travel consumes 0.4 percentage points per cell, loaded travel consumes 0.7, and charging adds 5 points per tick up to 95. Robots below 25 percent seek an unreserved charger; an active task pauses while the robot charges and resumes its prior pickup or delivery leg afterward.
 
 ## Traffic and deterministic behavior
 

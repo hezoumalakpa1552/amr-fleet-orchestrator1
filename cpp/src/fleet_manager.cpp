@@ -7,8 +7,11 @@
 namespace amr {
 FleetManager::FleetManager(SimulationConfig c,WarehouseMap m):config_(c),map_(std::move(m)),rng_(c.seed){
  if(c.robots<1||c.tasks<0||c.ticks<0)throw std::invalid_argument("robots must be positive and tasks/ticks nonnegative");
- const std::vector<Position> starts={{1,1},{map_.width()-2,1},{1,map_.height()-2},{map_.width()-2,map_.height()-2},{map_.width()/2,1},{map_.width()/2,map_.height()-2},{1,map_.height()/2},{map_.width()-2,map_.height()/2}};
- for(int i=0;i<c.robots;++i){Robot r;r.id=i;r.position=starts[static_cast<std::size_t>(i)%starts.size()];robots_.push_back(std::move(r));}
+ std::vector<Position> starts={{1,1},{map_.width()-2,1},{1,map_.height()-2},{map_.width()-2,map_.height()-2},{map_.width()/2,1},{map_.width()/2,map_.height()-2},{1,map_.height()/2},{map_.width()-2,map_.height()/2}};
+ std::set<std::pair<int,int>> used;for(auto p:starts)if(map_.is_walkable(p)&&used.emplace(p.x,p.y).second){}
+ for(int y=1;y<map_.height()-1;++y)for(int x=1;x<map_.width()-1;++x)if(map_.is_walkable({x,y})&&used.emplace(x,y).second)starts.push_back({x,y});
+ if(static_cast<std::size_t>(c.robots)>starts.size())throw std::invalid_argument("robot count exceeds the warehouse's unique start cells");
+ for(int i=0;i<c.robots;++i){Robot r;r.id=i;r.position=starts[static_cast<std::size_t>(i)];robots_.push_back(std::move(r));}
 }
 void FleetManager::generate_task(){
  if(static_cast<int>(tasks_.size())>=config_.tasks)return;
@@ -26,7 +29,7 @@ void FleetManager::dispatch(){
  for(auto ti:pending){auto& t=tasks_[ti];Robot* chosen=nullptr;std::optional<std::vector<Position>> chosen_path;double best=1e9;
   for(auto& r:robots_)if(r.status==RobotStatus::Idle&&r.current_task_id<0){auto p=Pathfinder::find_path(map_,r.position,t.pickup),q=Pathfinder::find_path(map_,t.pickup,t.dropoff);if(!p||!q)continue;
    std::size_t tocharger=map_.width()+map_.height();for(auto station:map_.get_charging_stations())if(auto z=Pathfinder::find_path(map_,t.dropoff,station))tocharger=std::min(tocharger,z->size());
-   double energy=p->size()*config_.empty_cost+q->size()*config_.loaded_cost+tocharger*config_.empty_cost+config_.safety_reserve;
+   double energy=p->size()*config_.empty_cost+q->size()*config_.loaded_cost+tocharger*config_.empty_cost+std::max(config_.safety_reserve,config_.critical_battery);
    if(r.battery<energy)continue;
    double score=static_cast<double>(p->size())+0.2*static_cast<double>(q->size())+(100.0-r.battery)*0.01;
    if(score<best){best=score;chosen=&r;chosen_path=*p;}}
@@ -38,10 +41,13 @@ void FleetManager::step(){
  if(config_.task_generation_frequency>0&&tick_%config_.task_generation_frequency==0)generate_task();
  else if(config_.task_generation_frequency<=0&&tasks_.size()<static_cast<std::size_t>(config_.tasks)&&tick_%std::max(1,config_.ticks/std::max(1,config_.tasks))==0)generate_task();
  dispatch();
- for(auto& r:robots_)if(r.status==RobotStatus::Idle&&r.battery<config_.critical_battery)plan_charging(r);
+ for(auto& r:robots_){
+  if(r.current_task_id>=0&&(r.status==RobotStatus::MovingToPickup||r.status==RobotStatus::CarryingTask)&&r.battery<config_.critical_battery){r.resume_status=r.status;plan_charging(r);}
+  else if(r.status==RobotStatus::Idle&&r.battery<config_.critical_battery)plan_charging(r);
+ }
  std::vector<Position> proposed;proposed.reserve(robots_.size());for(const auto&r:robots_)proposed.push_back(r.path.empty()?r.position:r.path.front());
  std::set<std::pair<int,int>> destinations;
- for(std::size_t i=0;i<robots_.size();++i){auto&r=robots_[i];if(r.status==RobotStatus::Charging){if(r.battery>=95.0){r.status=RobotStatus::Idle;r.path.clear();}else{r.battery=std::min(95.0,r.battery+config_.charge_rate);++r.charging_ticks;}continue;}
+ for(std::size_t i=0;i<robots_.size();++i){auto&r=robots_[i];if(r.status==RobotStatus::Charging){if(r.battery>=95.0){r.path.clear();if(r.current_task_id>=0){const auto& t=tasks_[static_cast<std::size_t>(r.current_task_id)];Position goal=r.resume_status==RobotStatus::MovingToPickup?t.pickup:t.dropoff;if(auto route=Pathfinder::find_path(map_,r.position,goal)){r.path=*route;r.status=r.resume_status;}else r.status=RobotStatus::Idle;}else r.status=RobotStatus::Idle;}else{r.battery=std::min(95.0,r.battery+config_.charge_rate);++r.charging_ticks;}continue;}
   if(r.path.empty())continue;
   auto next=proposed[i];bool conflict=destinations.contains({next.x,next.y});
   for(std::size_t j=0;j<robots_.size();++j)if(i!=j){if(next==robots_[j].position)conflict=true;if(proposed[j]==r.position&&next==robots_[j].position)conflict=true;}
